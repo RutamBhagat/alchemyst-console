@@ -52,7 +52,7 @@ describe("agent console protocol store", () => {
     ]);
   });
 
-  it("returns a PONG intent immediately even when the PING waits behind a gap", () => {
+  it("returns PONG and RESUME intents immediately when PING exposes a sequence gap", () => {
     const store = createAgentConsoleStore();
     const actions = store.getState().actions;
 
@@ -64,6 +64,7 @@ describe("agent console protocol store", () => {
 
     expect(intents).toEqual([
       { type: "SEND", message: { type: "PONG", echo: "" } },
+      { type: "SEND", message: { type: "RESUME", last_seq: 0 } },
     ]);
     expect(store.getState().sequencing.lastCommittedSeq).toBe(0);
     expect(store.getState().timeline.rowOrder).toEqual([]);

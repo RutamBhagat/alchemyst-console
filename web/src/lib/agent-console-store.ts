@@ -291,13 +291,24 @@ function createActions(
     },
     ingestServerMessage(message) {
       const intents: SideEffectIntent[] = [];
-      const wasAlreadyReceived = get().sequencing.receivedSeqs.has(message.seq);
+      const sequencing = get().sequencing;
+      const wasAlreadyReceived = sequencing.receivedSeqs.has(message.seq);
 
       if (message.type === "PING" && !wasAlreadyReceived) {
         intents.push({
           type: "SEND",
           message: { type: "PONG", echo: message.challenge },
         });
+
+        if (message.seq > sequencing.nextExpectedSeq) {
+          intents.push({
+            type: "SEND",
+            message: {
+              type: "RESUME",
+              last_seq: sequencing.lastCommittedSeq,
+            },
+          });
+        }
       }
 
       set((state) => {
