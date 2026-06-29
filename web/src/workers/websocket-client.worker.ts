@@ -14,14 +14,22 @@ function postWorkerEvent(event: WebSocketWorkerEvent) {
 function connect(
   command: Extract<WebSocketWorkerCommand, { type: "CONNECT" }>,
 ) {
-  socket?.close();
-  socket = new WebSocket(command.url, command.protocols);
+  if (socket) {
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onclose = null;
+    socket.onerror = null;
+    socket.close();
+  }
 
-  socket.onopen = () => {
+  const nextSocket = new WebSocket(command.url, command.protocols);
+  socket = nextSocket;
+
+  nextSocket.onopen = () => {
     postWorkerEvent({ type: "OPEN" });
   };
 
-  socket.onmessage = (event) => {
+  nextSocket.onmessage = (event) => {
     if (typeof event.data !== "string") {
       postWorkerEvent({
         type: "ERROR",
@@ -46,7 +54,7 @@ function connect(
     }
   };
 
-  socket.onclose = (event) => {
+  nextSocket.onclose = (event) => {
     socket = undefined;
     postWorkerEvent({
       type: "CLOSE",
@@ -56,7 +64,7 @@ function connect(
     });
   };
 
-  socket.onerror = () => {
+  nextSocket.onerror = () => {
     postWorkerEvent({
       type: "ERROR",
       message: "WebSocket error",
@@ -82,5 +90,4 @@ self.onmessage = (event: MessageEvent<unknown>) => {
   }
 
   socket?.close(command.code, command.reason);
-  socket = undefined;
 };
