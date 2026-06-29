@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import { SendHorizontal } from "lucide-react";
 
 import { JsonBlock } from "@/components/agent-console-json";
@@ -24,6 +26,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { StreamBlock } from "@/lib/agent-console-store";
+import { cn } from "@/lib/utils";
 
 export function AgentConsoleChat() {
   return (
@@ -36,9 +39,61 @@ export function AgentConsoleChat() {
 
 function ChatStream() {
   const transcript = useAgentConsoleStore((state) => state.transcript);
+  const scrollVersion = useAgentConsoleStore((state) =>
+    state.streamOrder
+      .map((streamId) => {
+        const stream = state.streams[streamId];
+        const lastBlock = stream?.blocks.at(-1);
+        if (!stream || !lastBlock) {
+          return streamId;
+        }
+
+        if (lastBlock.kind === "text") {
+          return `${streamId}:${stream.status}:${lastBlock.endSeq}`;
+        }
+
+        const toolCall = state.toolCalls[lastBlock.callId];
+        return `${streamId}:${stream.status}:${lastBlock.callId}:${toolCall?.status}`;
+      })
+      .join("|"),
+  );
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const shouldStickToBottomRef = useRef(true);
+
+  useEffect(() => {
+    const viewport = chatScrollViewport(scrollAreaRef.current);
+    if (!viewport) {
+      return;
+    }
+    const scrollViewport = viewport;
+
+    function handleScroll() {
+      const distanceFromBottom =
+        scrollViewport.scrollHeight -
+        scrollViewport.scrollTop -
+        scrollViewport.clientHeight;
+      shouldStickToBottomRef.current = distanceFromBottom < 96;
+    }
+
+    scrollViewport.addEventListener("scroll", handleScroll, { passive: true });
+    handleScroll();
+
+    return () => scrollViewport.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  useEffect(() => {
+    const viewport = chatScrollViewport(scrollAreaRef.current);
+    if (!viewport || !shouldStickToBottomRef.current) {
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      viewport.scrollTop = viewport.scrollHeight;
+    });
+  }, [scrollVersion, transcript.length]);
 
   return (
-    <ScrollArea className="min-h-0 flex-1">
+    <ScrollArea ref={scrollAreaRef} className="min-h-0 flex-1">
       <div className="px-3 py-3">
         {transcript.length === 0 ? (
           <div className="text-muted-foreground flex min-h-[420px] items-center justify-center text-center text-sm">
@@ -58,6 +113,12 @@ function ChatStream() {
       </div>
     </ScrollArea>
   );
+}
+
+function chatScrollViewport(
+  root: HTMLDivElement | null,
+): HTMLDivElement | null {
+  return root?.querySelector('[data-slot="scroll-area-viewport"]') ?? null;
 }
 
 function UserBubble({ content }: { content: string }) {
@@ -91,11 +152,20 @@ function AssistantStream({ streamId }: { streamId: string }) {
 }
 
 function StreamBlockView({ block }: { block: StreamBlock }) {
+  const selected = useAgentConsoleStore(
+    (state) => state.selection.selectedStreamBlockId === block.id,
+  );
+  const store = useAgentConsoleStoreApi();
+
   if (block.kind === "text") {
     return (
       <p
-        className="text-sm leading-6 whitespace-pre-wrap"
+        className={cn(
+          "rounded-md px-1 text-sm leading-6 whitespace-pre-wrap transition-colors",
+          selected && "bg-muted ring-ring/40 ring-1",
+        )}
         data-stream-block-id={block.id}
+        onClick={() => store.getState().actions.selectStreamBlock(block.id)}
       >
         {block.text}
       </p>
@@ -113,6 +183,10 @@ function ToolCallView({
   blockId: string;
 }) {
   const toolCall = useAgentConsoleStore((state) => state.toolCalls[callId]);
+  const selected = useAgentConsoleStore(
+    (state) => state.selection.selectedStreamBlockId === blockId,
+  );
+  const store = useAgentConsoleStoreApi();
 
   if (!toolCall) {
     return null;
@@ -120,8 +194,12 @@ function ToolCallView({
 
   return (
     <div
-      className="border-border bg-muted/25 overflow-hidden border"
+      className={cn(
+        "border-border bg-muted/25 overflow-hidden border transition-colors",
+        selected && "bg-muted ring-ring/50 ring-1",
+      )}
       data-stream-block-id={blockId}
+      onClick={() => store.getState().actions.selectStreamBlock(blockId)}
     >
       <div className="border-border/70 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
         <h3 className="font-mono text-sm font-semibold">{toolCall.toolName}</h3>

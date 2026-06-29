@@ -133,18 +133,18 @@ export function generateChaosConfig(): ChaosConfig {
     // Drop after 15-45 messages (roughly mid-stream for most scripts)
     dropAfterMessages:
       Math.random() < 0.6 ? 15 + Math.floor(Math.random() * 30) : null,
-    // reorderProbability: 0.55 + Math.random() * 0.2, // 15-35%
-    // duplicateProbability: 0.05 + Math.random() * 0.1, // 5-15%
-    // latencySpikeProbability: 0.05 + Math.random() * 0.08, // 5-13%
-    // latencySpikeMs: [2000, 6000 + Math.random() * 2000],
-    // corruptPingProbability: 0.15 + Math.random() * 0.1, // 15-25%
+    reorderProbability: 0.55 + Math.random() * 0.2, // 15-35%
+    duplicateProbability: 0.05 + Math.random() * 0.1, // 5-15%
+    latencySpikeProbability: 0.05 + Math.random() * 0.08, // 5-13%
+    latencySpikeMs: [2000, 6000 + Math.random() * 2000],
+    corruptPingProbability: 0.15 + Math.random() * 0.1, // 15-25%
 
     // Disabled for demo
     // dropAfterMessages: null, // Dont drop
-    reorderProbability: 0, // 0%
-    duplicateProbability: 0, // 0%
-    latencySpikeProbability: 0, // 0%
-    latencySpikeMs: [0, 0],
-    corruptPingProbability: 0, // 0%
+    // reorderProbability: 0, // 0%
+    // duplicateProbability: 0, // 0%
+    // latencySpikeProbability: 0, // 0%
+    // latencySpikeMs: [0, 0],
+    // corruptPingProbability: 0, // 0%
   };
 }

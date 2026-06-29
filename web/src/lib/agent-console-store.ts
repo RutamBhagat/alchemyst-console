@@ -63,6 +63,8 @@ export type TimelineRow =
       endSeq: number;
       tokenCount: number;
       text: string;
+      startedAtMs: number;
+      endedAtMs: number;
       targetBlockId: string;
     }
   | {
@@ -70,6 +72,8 @@ export type TimelineRow =
       id: string;
       seq: number;
       callId: string;
+      toolName: string;
+      argsSummary: string;
       targetBlockId: string;
     }
   | {
@@ -77,6 +81,7 @@ export type TimelineRow =
       id: string;
       seq: number;
       callId: string;
+      resultSummary: string;
       targetBlockId: string;
     }
   | {
@@ -91,9 +96,14 @@ export type TimelineRow =
       seq: number;
     };
 
+export type TimelineEventType = TimelineRow["kind"];
+
 type TimelineState = {
   rowsById: Record<string, TimelineRow>;
   rowOrder: string[];
+  filterTypes: TimelineEventType[];
+  search: string;
+  expandedRowIds: string[];
 };
 
 export type ContextSnapshotEntry = {
@@ -110,6 +120,13 @@ type ContextInspectorState = {
   contexts: Record<string, ContextHistory>;
   selectedContextId: string | null;
   selectedSnapshotIndex: number;
+};
+
+type SelectionState = {
+  selectedSeq: number | null;
+  selectedCallId: string | null;
+  selectedStreamBlockId: string | null;
+  selectedTimelineRowId: string | null;
 };
 
 export type TranscriptEntry =
@@ -160,6 +177,11 @@ type AgentConsoleActions = {
   resumeOrRetryCurrentTurn: () => SideEffectIntent[];
   ingestServerMessage: (message: ServerMessage) => SideEffectIntent[];
   markToolAckSent: (callId: string) => void;
+  setTimelineSearch: (search: string) => void;
+  toggleTimelineFilterType: (type: TimelineEventType) => void;
+  toggleTimelineRowExpanded: (rowId: string) => void;
+  selectTimelineRow: (rowId: string) => void;
+  selectStreamBlock: (blockId: string) => void;
 };
 
 export type AgentConsoleState = {
@@ -171,6 +193,7 @@ export type AgentConsoleState = {
   toolCalls: Record<string, ToolCallState>;
   context: ContextInspectorState;
   timeline: TimelineState;
+  selection: SelectionState;
   transcript: TranscriptEntry[];
   composer: ComposerState;
   recovery: RecoveryState;
@@ -214,6 +237,15 @@ function createInitialState(): Omit<AgentConsoleState, "actions"> {
     timeline: {
       rowsById: {},
       rowOrder: [],
+      filterTypes: [],
+      search: "",
+      expandedRowIds: [],
+    },
+    selection: {
+      selectedSeq: null,
+      selectedCallId: null,
+      selectedStreamBlockId: null,
+      selectedTimelineRowId: null,
     },
     transcript: [],
     composer: {
@@ -362,6 +394,12 @@ function createActions(
           toolCalls: checkpoint.toolCalls,
           context: checkpoint.context,
           timeline: checkpoint.timeline,
+          selection: {
+            selectedSeq: null,
+            selectedCallId: null,
+            selectedStreamBlockId: null,
+            selectedTimelineRowId: null,
+          },
           transcript: checkpoint.transcript,
           composer: checkpoint.composer,
           recovery: {
@@ -384,8 +422,7 @@ function createActions(
       set({
         recovery: {
           ...recovery,
-          resumeAttemptsSinceProgress:
-            recovery.resumeAttemptsSinceProgress + 1,
+          resumeAttemptsSinceProgress: recovery.resumeAttemptsSinceProgress + 1,
         },
       });
 
@@ -416,8 +453,7 @@ function createActions(
         if (
           recoveryIntents.some(
             (intent) =>
-              intent.type === "SEND" &&
-              intent.message.type === "USER_MESSAGE",
+              intent.type === "SEND" && intent.message.type === "USER_MESSAGE",
           )
         ) {
           return intents;
@@ -476,9 +512,9 @@ function createActions(
                       ...nextState.recovery,
                       resumeAttemptsSinceProgress: 0,
                     }
-                : {
-                    ...nextState.recovery,
-                  },
+                  : {
+                      ...nextState.recovery,
+                    },
           };
         }
 
@@ -505,5 +541,103 @@ function createActions(
         };
       });
     },
+    setTimelineSearch(search) {
+      set((state) => ({
+        timeline: {
+          ...state.timeline,
+          search,
+        },
+      }));
+    },
+    toggleTimelineFilterType(type) {
+      set((state) => {
+        const enabled = state.timeline.filterTypes.includes(type);
+        const filterTypes = enabled
+          ? state.timeline.filterTypes.filter((entry) => entry !== type)
+          : [...state.timeline.filterTypes, type];
+
+        return {
+          timeline: {
+            ...state.timeline,
+            filterTypes,
+          },
+        };
+      });
+    },
+    toggleTimelineRowExpanded(rowId) {
+      set((state) => {
+        const expanded = state.timeline.expandedRowIds.includes(rowId);
+        const expandedRowIds = expanded
+          ? state.timeline.expandedRowIds.filter((entry) => entry !== rowId)
+          : [...state.timeline.expandedRowIds, rowId];
+
+        return {
+          timeline: {
+            ...state.timeline,
+            expandedRowIds,
+          },
+        };
+      });
+    },
+    selectTimelineRow(rowId) {
+      set((state) => {
+        const row = state.timeline.rowsById[rowId];
+        if (!row) {
+          return {};
+        }
+
+        return {
+          selection: selectionFromTimelineRow(row),
+        };
+      });
+    },
+    selectStreamBlock(blockId) {
+      set((state) => {
+        const rowId = findTimelineRowForBlock(state.timeline, blockId);
+        const row = rowId ? state.timeline.rowsById[rowId] : undefined;
+
+        return {
+          selection: {
+            selectedSeq: row ? timelineRowStartSeq(row) : null,
+            selectedCallId:
+              row?.kind === "tool_call" || row?.kind === "tool_result"
+                ? row.callId
+                : null,
+            selectedStreamBlockId: blockId,
+            selectedTimelineRowId: rowId,
+          },
+        };
+      });
+    },
   };
+}
+
+function selectionFromTimelineRow(row: TimelineRow): SelectionState {
+  return {
+    selectedSeq: timelineRowStartSeq(row),
+    selectedCallId:
+      row.kind === "tool_call" || row.kind === "tool_result"
+        ? row.callId
+        : null,
+    selectedStreamBlockId: "targetBlockId" in row ? row.targetBlockId : null,
+    selectedTimelineRowId: row.id,
+  };
+}
+
+function timelineRowStartSeq(row: TimelineRow): number {
+  return row.kind === "token_group" ? row.startSeq : row.seq;
+}
+
+function findTimelineRowForBlock(
+  timeline: TimelineState,
+  blockId: string,
+): string | null {
+  for (const rowId of timeline.rowOrder) {
+    const row = timeline.rowsById[rowId];
+    if (row && "targetBlockId" in row && row.targetBlockId === blockId) {
+      return rowId;
+    }
+  }
+
+  return null;
 }

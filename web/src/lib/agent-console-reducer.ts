@@ -182,6 +182,8 @@ function applyToolCall(
       id: timelineRowId(state, "tool-call", message.seq),
       seq: message.seq,
       callId: message.call_id,
+      toolName: message.tool_name,
+      argsSummary: summarizeRecord(message.args),
       targetBlockId: blockId,
     },
   );
@@ -236,6 +238,7 @@ function applyToolResult(
       id: timelineRowId(state, "tool-result", message.seq),
       seq: message.seq,
       callId: message.call_id,
+      resultSummary: summarizeRecord(message.result),
       targetBlockId,
     },
   );
@@ -347,6 +350,7 @@ function appendTokenTimelineRow(
             endSeq: message.seq,
             tokenCount: lastRow.tokenCount + 1,
             text: `${lastRow.text}${message.text}`,
+            endedAtMs: Date.now(),
           },
         },
       },
@@ -361,6 +365,8 @@ function appendTokenTimelineRow(
     endSeq: message.seq,
     tokenCount: 1,
     text: message.text,
+    startedAtMs: Date.now(),
+    endedAtMs: Date.now(),
     targetBlockId,
   });
 }
@@ -380,6 +386,7 @@ function appendTimelineRow(
   return {
     ...state,
     timeline: {
+      ...state.timeline,
       rowsById: {
         ...state.timeline.rowsById,
         [row.id]: row,
@@ -387,4 +394,41 @@ function appendTimelineRow(
       rowOrder: [...state.timeline.rowOrder, row.id],
     },
   };
+}
+
+function summarizeRecord(record: Record<string, unknown>): string {
+  const entries = Object.entries(record);
+  if (entries.length === 0) {
+    return "empty object";
+  }
+
+  const visible = entries.slice(0, 3).map(([key, value]) => {
+    if (value === null) {
+      return `${key}: null`;
+    }
+
+    if (Array.isArray(value)) {
+      return `${key}: array(${value.length})`;
+    }
+
+    if (typeof value === "object") {
+      return `${key}: object`;
+    }
+
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean" ||
+      typeof value === "bigint"
+    ) {
+      return `${key}: ${value.toString()}`;
+    }
+
+    return `${key}: ${typeof value}`;
+  });
+
+  const remaining = entries.length - visible.length;
+  return remaining > 0
+    ? `${visible.join(", ")} +${remaining} more`
+    : visible.join(", ");
 }
