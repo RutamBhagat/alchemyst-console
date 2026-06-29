@@ -5,7 +5,7 @@ import { z } from "zod";
 export const webSocketWorkerCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("CONNECT"),
-    url: z.url(),
+    url: z.string().min(1),
     protocols: z.union([z.string(), z.array(z.string())]).optional(),
   }),
   z.object({
