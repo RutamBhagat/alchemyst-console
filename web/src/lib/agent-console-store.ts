@@ -129,6 +129,24 @@ type ComposerState = {
   sendStatus: "idle" | "sending";
 };
 
+type TurnRetryCheckpoint = {
+  activeTurnId: string;
+  sequencing: SequencingState;
+  streams: Record<string, StreamState>;
+  streamOrder: string[];
+  toolCalls: Record<string, ToolCallState>;
+  context: ContextInspectorState;
+  timeline: TimelineState;
+  transcript: TranscriptEntry[];
+  composer: ComposerState;
+};
+
+type RecoveryState = {
+  lastUserContent: string | null;
+  checkpoint: TurnRetryCheckpoint | null;
+  resumeAttemptsSinceProgress: number;
+};
+
 export type SideEffectIntent =
   { type: "SEND"; message: ClientMessage } | { type: "RECONNECT" };
 
@@ -139,9 +157,9 @@ type AgentConsoleActions = {
   connectFailed: (message: string) => SideEffectIntent[];
   setDraft: (draft: string) => void;
   startUserMessage: (content: string) => SideEffectIntent[];
+  resumeOrRetryCurrentTurn: () => SideEffectIntent[];
   ingestServerMessage: (message: ServerMessage) => SideEffectIntent[];
   markToolAckSent: (callId: string) => void;
-  lastCommittedSeq: () => number;
 };
 
 export type AgentConsoleState = {
@@ -155,12 +173,19 @@ export type AgentConsoleState = {
   timeline: TimelineState;
   transcript: TranscriptEntry[];
   composer: ComposerState;
+  recovery: RecoveryState;
   actions: AgentConsoleActions;
 };
 
 const initialConnection: ConnectionState = {
   status: "idle",
   message: null,
+};
+
+const initialRecovery: RecoveryState = {
+  lastUserContent: null,
+  checkpoint: null,
+  resumeAttemptsSinceProgress: 0,
 };
 
 function createSequencingState(turnId: string | null): SequencingState {
@@ -195,7 +220,12 @@ function createInitialState(): Omit<AgentConsoleState, "actions"> {
       draft: "",
       sendStatus: "idle",
     },
+    recovery: initialRecovery,
   };
+}
+
+function advancesActiveTurn(message: ServerMessage): boolean {
+  return message.type !== "PING" && message.type !== "ERROR";
 }
 
 export function createAgentConsoleStore() {
@@ -275,18 +305,98 @@ function createActions(
         content: trimmed,
       };
 
-      set((state) => ({
-        activeTurnId: turnId,
-        sequencing: createSequencingState(turnId),
-        transcript: [...state.transcript, userEntry],
-        composer: {
+      set((state) => {
+        const sequencing = createSequencingState(turnId);
+        const transcript = [...state.transcript, userEntry];
+        const composer: ComposerState = {
           draft: "",
           sendStatus: "sending",
-        },
-      }));
+        };
+
+        return {
+          activeTurnId: turnId,
+          sequencing,
+          transcript,
+          composer,
+          recovery: {
+            lastUserContent: trimmed,
+            checkpoint: {
+              activeTurnId: turnId,
+              sequencing,
+              streams: state.streams,
+              streamOrder: state.streamOrder,
+              toolCalls: state.toolCalls,
+              context: state.context,
+              timeline: state.timeline,
+              transcript,
+              composer,
+            },
+            resumeAttemptsSinceProgress: 0,
+          },
+        };
+      });
 
       return [
         { type: "SEND", message: { type: "USER_MESSAGE", content: trimmed } },
+      ];
+    },
+    resumeOrRetryCurrentTurn() {
+      const state = get();
+      const recovery = state.recovery;
+
+      if (!recovery.checkpoint) {
+        return [];
+      }
+
+      if (
+        recovery.lastUserContent &&
+        recovery.resumeAttemptsSinceProgress >= 2
+      ) {
+        const checkpoint = recovery.checkpoint;
+
+        set({
+          activeTurnId: checkpoint.activeTurnId,
+          sequencing: checkpoint.sequencing,
+          streams: checkpoint.streams,
+          streamOrder: checkpoint.streamOrder,
+          toolCalls: checkpoint.toolCalls,
+          context: checkpoint.context,
+          timeline: checkpoint.timeline,
+          transcript: checkpoint.transcript,
+          composer: checkpoint.composer,
+          recovery: {
+            ...recovery,
+            resumeAttemptsSinceProgress: 0,
+          },
+        });
+
+        return [
+          {
+            type: "SEND",
+            message: {
+              type: "USER_MESSAGE",
+              content: recovery.lastUserContent,
+            },
+          },
+        ];
+      }
+
+      set({
+        recovery: {
+          ...recovery,
+          resumeAttemptsSinceProgress:
+            recovery.resumeAttemptsSinceProgress + 1,
+        },
+      });
+
+      return [
+        {
+          type: "SEND",
+          message: {
+            type: "RESUME",
+            last_seq: state.sequencing.lastCommittedSeq,
+          },
+        },
       ];
     },
     ingestServerMessage(message) {
@@ -300,14 +410,17 @@ function createActions(
           message: { type: "PONG", echo: message.challenge },
         });
 
-        if (message.seq > sequencing.nextExpectedSeq) {
-          intents.push({
-            type: "SEND",
-            message: {
-              type: "RESUME",
-              last_seq: sequencing.lastCommittedSeq,
-            },
-          });
+        const recoveryIntents = get().actions.resumeOrRetryCurrentTurn();
+        intents.push(...recoveryIntents);
+
+        if (
+          recoveryIntents.some(
+            (intent) =>
+              intent.type === "SEND" &&
+              intent.message.type === "USER_MESSAGE",
+          )
+        ) {
+          return intents;
         }
       }
 
@@ -355,6 +468,17 @@ function createActions(
               nextExpectedSeq,
               lastCommittedSeq,
             },
+            recovery:
+              next.type === "STREAM_END"
+                ? initialRecovery
+                : advancesActiveTurn(next)
+                  ? {
+                      ...nextState.recovery,
+                      resumeAttemptsSinceProgress: 0,
+                    }
+                : {
+                    ...nextState.recovery,
+                  },
           };
         }
 
@@ -380,9 +504,6 @@ function createActions(
           },
         };
       });
-    },
-    lastCommittedSeq() {
-      return get().sequencing.lastCommittedSeq;
     },
   };
 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { createAgentConsoleStore } from "./agent-console-store";
+import {
+  createAgentConsoleStore,
+  type AgentConsoleState,
+} from "./agent-console-store";
 import type { ServerMessage } from "./protocol";
 
 describe("agent console protocol store", () => {
@@ -56,6 +59,9 @@ describe("agent console protocol store", () => {
     const store = createAgentConsoleStore();
     const actions = store.getState().actions;
 
+    actions.startUserMessage("hello");
+    const turnId = store.getState().activeTurnId;
+
     const intents = actions.ingestServerMessage({
       type: "PING",
       seq: 2,
@@ -81,9 +87,9 @@ describe("agent console protocol store", () => {
 
     expect(store.getState().sequencing.lastCommittedSeq).toBe(2);
     expect(store.getState().timeline.rowOrder).toEqual([
-      "connection-tokens-s1-1",
-      "connection-ping-2",
-      "connection-pong-2",
+      `${turnId}-tokens-s1-1`,
+      `${turnId}-ping-2`,
+      `${turnId}-pong-2`,
     ]);
   });
 
@@ -103,6 +109,94 @@ describe("agent console protocol store", () => {
     expect(store.getState().sequencing.nextExpectedSeq).toBe(1);
     expect(store.getState().sequencing.receivedSeqs.size).toBe(0);
     expect(store.getState().sequencing.pendingBySeq.size).toBe(0);
+  });
+
+  it("retries the last user message after two resume attempts without progress", () => {
+    const store = createAgentConsoleStore();
+    const actions: AgentConsoleState["actions"] = store.getState().actions;
+
+    actions.startUserMessage("write a long detailed document");
+    actions.ingestServerMessage(token(1, "partial"));
+
+    expect(actions.resumeOrRetryCurrentTurn()).toEqual([
+      { type: "SEND", message: { type: "RESUME", last_seq: 1 } },
+    ]);
+    expect(actions.resumeOrRetryCurrentTurn()).toEqual([
+      { type: "SEND", message: { type: "RESUME", last_seq: 1 } },
+    ]);
+
+    const intents = actions.ingestServerMessage({
+      type: "PING",
+      seq: 3,
+      challenge: "retry",
+    });
+
+    expect(intents).toEqual([
+      { type: "SEND", message: { type: "PONG", echo: "retry" } },
+      {
+        type: "SEND",
+        message: {
+          type: "USER_MESSAGE",
+          content: "write a long detailed document",
+        },
+      },
+    ]);
+    expect(store.getState().transcript).toHaveLength(1);
+    expect(store.getState().transcript[0]).toMatchObject({
+      kind: "user",
+      content: "write a long detailed document",
+    });
+    expect(store.getState().streamOrder).toEqual([]);
+    expect(store.getState().sequencing.lastCommittedSeq).toBe(0);
+    expect(store.getState().sequencing.nextExpectedSeq).toBe(1);
+  });
+
+  it("does not retry the last user message after the stream has ended", () => {
+    const store = createAgentConsoleStore();
+    const actions: AgentConsoleState["actions"] = store.getState().actions;
+
+    actions.startUserMessage("hello");
+    actions.ingestServerMessage(token(1, "done"));
+    actions.ingestServerMessage({
+      type: "STREAM_END",
+      seq: 2,
+      stream_id: "s1",
+    });
+
+    expect(actions.resumeOrRetryCurrentTurn()).toEqual([]);
+    expect(actions.resumeOrRetryCurrentTurn()).toEqual([]);
+    expect(actions.resumeOrRetryCurrentTurn()).toEqual([]);
+    expect(store.getState().transcript).toHaveLength(2);
+    expect(store.getState().streams.s1?.status).toBe("ended");
+  });
+
+  it("does not count heartbeat commits as stream recovery progress", () => {
+    const store = createAgentConsoleStore();
+    const actions: AgentConsoleState["actions"] = store.getState().actions;
+
+    actions.startUserMessage("write a long detailed document");
+    actions.ingestServerMessage(token(1, "partial"));
+    actions.resumeOrRetryCurrentTurn();
+    actions.resumeOrRetryCurrentTurn();
+
+    const intents = actions.ingestServerMessage({
+      type: "PING",
+      seq: 2,
+      challenge: "stalled",
+    });
+
+    expect(intents).toEqual([
+      { type: "SEND", message: { type: "PONG", echo: "stalled" } },
+      {
+        type: "SEND",
+        message: {
+          type: "USER_MESSAGE",
+          content: "write a long detailed document",
+        },
+      },
+    ]);
+    expect(store.getState().sequencing.lastCommittedSeq).toBe(0);
+    expect(store.getState().streamOrder).toEqual([]);
   });
 });
 

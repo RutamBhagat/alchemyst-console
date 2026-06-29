@@ -79,10 +79,7 @@ export function AgentConsoleTransport({ children }: { children: ReactNode }) {
         const shouldResume = hasOpenedRef.current;
         hasOpenedRef.current = true;
         if (shouldResume) {
-          sendMessage({
-            type: "RESUME",
-            last_seq: actions.lastCommittedSeq(),
-          });
+          executeIntents(actions.resumeOrRetryCurrentTurn());
         }
         reconnectAttemptRef.current = 0;
         actions.connectOpened();
