@@ -14,7 +14,9 @@ export const webSocketWorkerCommandSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("CLOSE"),
-    code: z.number().int().min(1000).max(4999).optional(),
+    code: z
+      .union([z.literal(1000), z.number().int().min(3000).max(4999)])
+      .optional(),
     reason: z.string().optional(),
   }),
 ]);
