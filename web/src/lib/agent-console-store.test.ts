@@ -198,6 +198,40 @@ describe("agent console protocol store", () => {
     expect(store.getState().sequencing.lastCommittedSeq).toBe(0);
     expect(store.getState().streamOrder).toEqual([]);
   });
+
+  it("selects context snapshots by index and sequence number", () => {
+    const store = createAgentConsoleStore();
+    const actions: AgentConsoleState["actions"] = store.getState().actions;
+
+    actions.ingestServerMessage(contextSnapshot(1, "ctx-a", { version: 1 }));
+    actions.ingestServerMessage(contextSnapshot(2, "ctx-a", { version: 2 }));
+    actions.ingestServerMessage(contextSnapshot(3, "ctx-b", { version: 1 }));
+
+    expect(store.getState().context.selectedContextId).toBe("ctx-b");
+    expect(store.getState().context.selectedSnapshotIndex).toBe(0);
+
+    actions.selectContextSnapshot("ctx-a", 0);
+
+    expect(store.getState().context.selectedContextId).toBe("ctx-a");
+    expect(store.getState().context.selectedSnapshotIndex).toBe(0);
+
+    actions.selectContextSnapshotBySeq("ctx-a", 2);
+
+    expect(store.getState().context.selectedContextId).toBe("ctx-a");
+    expect(store.getState().context.selectedSnapshotIndex).toBe(1);
+  });
+
+  it("ignores context snapshot selections that do not exist", () => {
+    const store = createAgentConsoleStore();
+    const actions: AgentConsoleState["actions"] = store.getState().actions;
+
+    actions.ingestServerMessage(contextSnapshot(1, "ctx-a", { version: 1 }));
+    actions.selectContextSnapshot("ctx-a", 4);
+    actions.selectContextSnapshotBySeq("ctx-missing", 1);
+
+    expect(store.getState().context.selectedContextId).toBe("ctx-a");
+    expect(store.getState().context.selectedSnapshotIndex).toBe(0);
+  });
 });
 
 function token(seq: number, text: string): ServerMessage {
@@ -206,5 +240,18 @@ function token(seq: number, text: string): ServerMessage {
     seq,
     text,
     stream_id: "s1",
+  };
+}
+
+function contextSnapshot(
+  seq: number,
+  contextId: string,
+  data: Record<string, unknown>,
+): ServerMessage {
+  return {
+    type: "CONTEXT_SNAPSHOT",
+    seq,
+    context_id: contextId,
+    data,
   };
 }

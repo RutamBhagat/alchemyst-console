@@ -212,6 +212,11 @@ function TimelineRowView({ rowId }: { rowId: string }) {
       data-timeline-row-id={row.id}
       onClick={() => {
         store.getState().actions.selectTimelineRow(row.id);
+        if (row.kind === "context_snapshot") {
+          store
+            .getState()
+            .actions.selectContextSnapshotBySeq(row.contextId, row.seq);
+        }
         if ("targetBlockId" in row) {
           document
             .querySelector(

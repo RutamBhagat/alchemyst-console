@@ -182,6 +182,8 @@ type AgentConsoleActions = {
   toggleTimelineRowExpanded: (rowId: string) => void;
   selectTimelineRow: (rowId: string) => void;
   selectStreamBlock: (blockId: string) => void;
+  selectContextSnapshot: (contextId: string, snapshotIndex: number) => void;
+  selectContextSnapshotBySeq: (contextId: string, seq: number) => void;
 };
 
 export type AgentConsoleState = {
@@ -608,6 +610,33 @@ function createActions(
           },
         };
       });
+    },
+    selectContextSnapshot(contextId, snapshotIndex) {
+      set((state) => {
+        const context = state.context.contexts[contextId];
+        if (!context || !context.snapshots[snapshotIndex]) {
+          return {};
+        }
+
+        return {
+          context: {
+            ...state.context,
+            selectedContextId: contextId,
+            selectedSnapshotIndex: snapshotIndex,
+          },
+        };
+      });
+    },
+    selectContextSnapshotBySeq(contextId, seq) {
+      const context = get().context.contexts[contextId];
+      const snapshotIndex =
+        context?.snapshots.findIndex((snapshot) => snapshot.seq === seq) ?? -1;
+
+      if (snapshotIndex < 0) {
+        return;
+      }
+
+      get().actions.selectContextSnapshot(contextId, snapshotIndex);
     },
   };
 }
