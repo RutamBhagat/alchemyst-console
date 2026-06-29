@@ -72,18 +72,18 @@ type ContextHistory = {
 type ContextSnapshotEntry = {
   seq: number;
   data: JsonObject;
-  diffFromPrevious: JsonDiffSummary | null;
+  previousData: JsonObject | null;
 };
 ```
 
-Large context snapshots are part of chaos mode, so diffing and tree rendering must not block token streaming. The store should append the snapshot immediately, then compute deep diffs outside the hot reducer path if the payload is large.
+Large context snapshots are part of chaos mode, so diff rendering and tree rendering must not block token streaming. The store should append the snapshot immediately and keep only the current snapshot plus a pointer to the previous snapshot. Do not introduce a custom JSON diff format or custom deep-diff implementation; the web app already depends on `virtual-react-json-diff` for JSON diffs and `@uiw/react-json-view` for JSON tree rendering.
 
 A good first rule is:
 
-- Small snapshots can diff synchronously.
-- Large snapshots should enqueue a worker job and update `diffFromPrevious` when the result returns.
+- Small snapshots can render the `virtual-react-json-diff` view directly.
+- Large snapshots should defer mounting the diff view until selected or enqueue the package-backed diff work off the hot reducer path.
 
-The tree view should render visible rows only. Expansion should reveal child nodes lazily instead of flattening a 500KB object into React elements up front.
+The tree view should use `@uiw/react-json-view` and render visible or expanded data only. Expansion should reveal child nodes lazily instead of flattening a 500KB object into React elements up front.
 
 ## Selection State
 
