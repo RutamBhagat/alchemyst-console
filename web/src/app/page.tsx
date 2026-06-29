@@ -1,5 +1,10 @@
+import { AgentConsole } from "@/components/agent-console";
+import { AgentConsoleStoreProvider } from "@/components/agent-console-store-provider";
+
 export default function HomePage() {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center"></main>
+    <AgentConsoleStoreProvider>
+      <AgentConsole />
+    </AgentConsoleStoreProvider>
   );
 }
