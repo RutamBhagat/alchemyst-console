@@ -13,6 +13,7 @@
     "lint:fix": "next lint --fix",
     "preview": "next build && next start",
     "start": "next start",
+    "test": "vitest",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

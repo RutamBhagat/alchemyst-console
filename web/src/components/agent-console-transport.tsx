@@ -19,7 +19,8 @@ import {
 
 export const WEBSOCKET_URL = "ws://localhost:4747/ws";
 
-const RECONNECT_DELAY_MS = 500;
+const INITIAL_RECONNECT_DELAY_MS = 500;
+const MAX_RECONNECT_DELAY_MS = 10_000;
 const TransportSendContext = createContext<
   ((message: ClientMessage) => void) | null
 >(null);
@@ -28,6 +29,7 @@ export function AgentConsoleTransport({ children }: { children: ReactNode }) {
   const store = useAgentConsoleStoreApi();
   const workerRef = useRef<WebSocketWorkerClient | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectAttemptRef = useRef(0);
   const hasOpenedRef = useRef(false);
   const sendMessage = useCallback((message: ClientMessage) => {
     workerRef.current?.send(message);
@@ -58,10 +60,16 @@ export function AgentConsoleTransport({ children }: { children: ReactNode }) {
         return;
       }
 
+      const delay = Math.min(
+        INITIAL_RECONNECT_DELAY_MS * 2 ** reconnectAttemptRef.current,
+        MAX_RECONNECT_DELAY_MS,
+      );
+      reconnectAttemptRef.current += 1;
+
       reconnectTimerRef.current = setTimeout(() => {
         reconnectTimerRef.current = null;
         connect(true);
-      }, RECONNECT_DELAY_MS);
+      }, delay);
     }
 
     workerRef.current = createWebSocketWorkerClient((event) => {
@@ -70,13 +78,14 @@ export function AgentConsoleTransport({ children }: { children: ReactNode }) {
       if (event.type === "OPEN") {
         const shouldResume = hasOpenedRef.current;
         hasOpenedRef.current = true;
-        actions.connectOpened();
         if (shouldResume) {
           sendMessage({
             type: "RESUME",
             last_seq: actions.lastCommittedSeq(),
           });
         }
+        reconnectAttemptRef.current = 0;
+        actions.connectOpened();
         return;
       }
 
@@ -120,7 +129,9 @@ export function AgentConsoleTransport({ children }: { children: ReactNode }) {
 export function useTransportSend() {
   const sendMessage = useContext(TransportSendContext);
   if (!sendMessage) {
-    throw new Error("useTransportSend must be used within AgentConsoleTransport");
+    throw new Error(
+      "useTransportSend must be used within AgentConsoleTransport",
+    );
   }
 
   return sendMessage;
