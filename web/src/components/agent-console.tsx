@@ -1,7 +1,17 @@
 "use client";
 
-import { useMemo } from "react";
-import { SendHorizontal } from "lucide-react";
+import { useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import {
+  FileJson,
+  GitCompareArrows,
+  Maximize2,
+  Minimize2,
+  SendHorizontal,
+} from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import JsonView from "@uiw/react-json-view";
+import { VirtualDiffViewer } from "virtual-react-json-diff";
 
 import {
   useAgentConsoleStore,
@@ -38,12 +48,22 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import type { StreamBlock, TimelineRow } from "@/lib/agent-console-store";
 
 export function AgentConsole() {
+  const [isContextExpanded, setIsContextExpanded] = useState(false);
+
   return (
     <AgentConsoleTransport>
-      <SidebarProvider defaultOpen>
+      <SidebarProvider
+        defaultOpen
+        style={
+          {
+            "--sidebar-width": isContextExpanded ? "80rem" : "30rem",
+          } as CSSProperties
+        }
+      >
         <TimelineSidebar />
         <SidebarInset className="bg-background text-foreground h-screen min-h-0 overflow-hidden">
           <div className="mx-auto flex h-screen min-h-0 w-full max-w-[1500px] flex-col">
@@ -64,7 +84,10 @@ export function AgentConsole() {
             </section>
           </div>
         </SidebarInset>
-        <ContextSidebar />
+        <ContextSidebar
+          isExpanded={isContextExpanded}
+          onExpandedChange={setIsContextExpanded}
+        />
       </SidebarProvider>
     </AgentConsoleTransport>
   );
@@ -299,6 +322,13 @@ function Composer() {
 
 function TimelineSidebar() {
   const rowOrder = useAgentConsoleStore((state) => state.timeline.rowOrder);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const virtualizer = useVirtualizer({
+    count: rowOrder.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 80,
+    overscan: 8,
+  });
 
   return (
     <Sidebar side="left" collapsible="offcanvas">
@@ -308,16 +338,31 @@ function TimelineSidebar() {
           detail={`${rowOrder.length} rows`}
         />
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <div className="divide-y">
-              {rowOrder.map((rowId) => (
-                <TimelineRowView key={rowId} rowId={rowId} />
-              ))}
-            </div>
-          </SidebarGroupContent>
-        </SidebarGroup>
+      <SidebarContent ref={scrollRef} className="overflow-auto">
+        <div
+          className="relative w-full"
+          style={{ height: `${virtualizer.getTotalSize()}px` }}
+        >
+          {virtualizer.getVirtualItems().map((virtualRow) => {
+            const rowId = rowOrder[virtualRow.index];
+            if (!rowId) {
+              return null;
+            }
+
+            return (
+              <div
+                key={virtualRow.key}
+                className="absolute top-0 left-0 w-full"
+                style={{
+                  height: `${virtualRow.size}px`,
+                  transform: `translateY(${virtualRow.start}px)`,
+                }}
+              >
+                <TimelineRowView rowId={rowId} />
+              </div>
+            );
+          })}
+        </div>
       </SidebarContent>
     </Sidebar>
   );
@@ -331,7 +376,7 @@ function TimelineRowView({ rowId }: { rowId: string }) {
   }
 
   return (
-    <div className="px-2 py-2.5 text-sm">
+    <div className="h-20 overflow-hidden border-b px-2 py-2.5 text-sm">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate font-medium">
           {timelineTitle(row)}
@@ -349,7 +394,14 @@ function TimelineRowView({ rowId }: { rowId: string }) {
   );
 }
 
-function ContextSidebar() {
+function ContextSidebar({
+  isExpanded,
+  onExpandedChange,
+}: {
+  isExpanded: boolean;
+  onExpandedChange: (isExpanded: boolean) => void;
+}) {
+  const [contextView, setContextView] = useState<"diff" | "json">("diff");
   const selectedContextId = useAgentConsoleStore(
     (state) => state.context.selectedContextId,
   );
@@ -360,6 +412,10 @@ function ContextSidebar() {
     selectedContextId ? state.context.contexts[selectedContextId] : undefined,
   );
   const snapshot = selectedContext?.snapshots[selectedSnapshotIndex];
+  const previousSnapshot =
+    selectedSnapshotIndex > 0
+      ? selectedContext?.snapshots[selectedSnapshotIndex - 1]
+      : undefined;
 
   return (
     <Sidebar side="right" collapsible="offcanvas">
@@ -367,14 +423,81 @@ function ContextSidebar() {
         <PanelHeader
           title="Context"
           detail={selectedContextId ?? "No snapshot"}
+          action={
+            <>
+              {previousSnapshot ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        aria-label={
+                          contextView === "json"
+                            ? "Show context diff"
+                            : "Show raw JSON"
+                        }
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() =>
+                          setContextView(
+                            contextView === "json" ? "diff" : "json",
+                          )
+                        }
+                      >
+                        {contextView === "json" ? (
+                          <GitCompareArrows />
+                        ) : (
+                          <FileJson />
+                        )}
+                      </Button>
+                    }
+                  />
+                  <TooltipContent>
+                    {contextView === "json"
+                      ? "Show context diff"
+                      : "Show raw JSON"}
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      aria-label={
+                        isExpanded
+                          ? "Restore context panel width"
+                          : "Expand context panel"
+                      }
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => onExpandedChange(!isExpanded)}
+                    >
+                      {isExpanded ? <Minimize2 /> : <Maximize2 />}
+                    </Button>
+                  }
+                />
+                <TooltipContent>
+                  {isExpanded
+                    ? "Restore context panel"
+                    : "Expand context panel"}
+                </TooltipContent>
+              </Tooltip>
+            </>
+          }
         />
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
+      <SidebarContent className="overflow-hidden">
+        <SidebarGroup className="min-h-0 flex-1">
           <SidebarGroupLabel>Snapshot</SidebarGroupLabel>
-          <SidebarGroupContent>
+          <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
             {snapshot ? (
-              <JsonBlock value={snapshot.data} />
+              previousSnapshot && contextView === "diff" ? (
+                <ContextDiff
+                  previous={previousSnapshot.data}
+                  current={snapshot.data}
+                />
+              ) : (
+                <JsonBlock value={snapshot.data} className="min-h-0 flex-1" />
+              )
             ) : (
               <p className="text-muted-foreground text-sm">
                 Waiting for context data.
@@ -387,25 +510,93 @@ function ContextSidebar() {
   );
 }
 
-function PanelHeader({ title, detail }: { title: string; detail: string }) {
+function PanelHeader({
+  title,
+  detail,
+  action,
+}: {
+  title: string;
+  detail: string;
+  action?: ReactNode;
+}) {
   return (
     <div className="flex items-center justify-between gap-2 px-2 py-1">
       <h2 className="text-sm font-medium">{title}</h2>
-      <Badge variant="secondary">{detail}</Badge>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Badge variant="secondary">{detail}</Badge>
+        {action}
+      </div>
     </div>
   );
 }
 
-function JsonBlock({ value }: { value: unknown }) {
-  const text = useMemo(() => JSON.stringify(value, null, 2), [value]);
+function JsonBlock({
+  value,
+  className = "max-h-52",
+}: {
+  value: unknown;
+  className?: string;
+}) {
+  if (!isJsonObject(value)) {
+    return (
+      <ScrollArea className={cn("bg-background border", className)}>
+        <pre className="text-foreground p-3 font-mono text-xs leading-5">
+          {String(value)}
+        </pre>
+      </ScrollArea>
+    );
+  }
 
   return (
-    <ScrollArea className="bg-background max-h-52 border">
-      <pre className="text-foreground p-3 font-mono text-xs leading-5">
-        {text}
-      </pre>
+    <ScrollArea className={cn("bg-background border", className)}>
+      <JsonView
+        value={value}
+        collapsed={1}
+        displayDataTypes={false}
+        shortenTextAfterLength={80}
+        className="p-3 font-mono text-xs"
+        style={jsonViewTheme}
+      />
     </ScrollArea>
   );
+}
+
+function ContextDiff({
+  previous,
+  current,
+}: {
+  previous: Record<string, unknown>;
+  current: Record<string, unknown>;
+}) {
+  return (
+    <div className="bg-background overflow-hidden border">
+      <div className="border-b px-3 py-2">
+        <h3 className="text-xs font-semibold tracking-normal uppercase">
+          Diff
+        </h3>
+      </div>
+      <VirtualDiffViewer
+        oldValue={previous}
+        newValue={current}
+        height={1080}
+        leftTitle="Previous"
+        rightTitle="Current"
+        hideSearch
+        overScanCount={8}
+        className="text-xs"
+      />
+    </div>
+  );
+}
+
+const jsonViewTheme = {
+  "--w-rjv-font-family": "var(--font-mono), ui-monospace, monospace",
+  "--w-rjv-font-size": "12px",
+  "--w-rjv-background-color": "transparent",
+} as CSSProperties;
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 function timelineTitle(row: TimelineRow): string {
