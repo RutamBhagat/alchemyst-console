@@ -10,9 +10,9 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import type { AgentSection, ToolValue } from "@/store/chat-thread-types";
+import type { ChatSection, ToolPayload } from "@/store/chat-thread-types";
 
-type ToolSection = Extract<AgentSection, { type: "tool" }>;
+type ToolSection = Extract<ChatSection, { type: "tool" }>;
 
 type ToolCallCardProps = {
   section: ToolSection;
@@ -57,7 +57,7 @@ export function ToolCallCard({ section }: ToolCallCardProps) {
   );
 }
 
-function ToolJsonBlock({ title, value }: { title: string; value: ToolValue }) {
+function ToolJsonBlock({ title, value }: { title: string; value: ToolPayload }) {
   return (
     <section className="min-w-0 space-y-1.5">
       <h3 className="text-xs font-medium text-[#55584f]">{title}</h3>

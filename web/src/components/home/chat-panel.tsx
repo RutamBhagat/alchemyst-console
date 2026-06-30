@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAgentWorker } from "@/hooks/use-agent-worker";
 import type { ServerMessage } from "@/lib/protocol";
 import { useChatThreadStore } from "@/store/chat-thread-store";
-import type { AgentSection } from "@/store/chat-thread-types";
+import type { ChatSection } from "@/store/chat-thread-types";
 
 type ChatPanelProps = {
   sidebarsOpen: boolean;
@@ -86,20 +86,25 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
   }
 
   function renderThreadSection(input: {
-    section: AgentSection;
+    section: ChatSection;
     index: number;
   }) {
     const { section, index } = input;
+    const isUserSection = section.type === "user";
 
     return (
       <MessageScrollerItem key={`${section.type}-${index}`}>
-        <Message align="start">
+        <Message align={isUserSection ? "end" : "start"}>
           <MessageContent>
-            {section.type === "text" ? (
-              <Bubble align="start" variant="outline" className="max-w-3xl">
-                <BubbleContent className="bg-white">
+            {section.type === "user" ? (
+              <Bubble align="end" variant="default" className="max-w-2xl">
+                <BubbleContent className="bg-[#252525] text-white">
                   {section.text}
                 </BubbleContent>
+              </Bubble>
+            ) : section.type === "text" ? (
+              <Bubble align="start" variant="outline" className="max-w-3xl">
+                <BubbleContent className="bg-white">{section.text}</BubbleContent>
               </Bubble>
             ) : (
               <ToolCallCard section={section} />
@@ -141,21 +146,6 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
             <MessageScrollerContent className="mx-auto w-full max-w-5xl gap-8 px-4 py-5 sm:px-6">
               {thread ? (
                 <>
-                  <MessageScrollerItem>
-                    <Message align="end">
-                      <MessageContent>
-                        <Bubble
-                          align="end"
-                          variant="default"
-                          className="max-w-2xl"
-                        >
-                          <BubbleContent className="bg-[#252525] text-white">
-                            {thread.userText}
-                          </BubbleContent>
-                        </Bubble>
-                      </MessageContent>
-                    </Message>
-                  </MessageScrollerItem>
                   {thread.sections.map((section, index) =>
                     renderThreadSection({ section, index }),
                   )}

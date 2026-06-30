@@ -1,16 +1,16 @@
-export type ToolValue = Record<string, unknown>;
+export type ToolPayload = Record<string, unknown>;
 
-export type AgentSection =
+export type ChatSection =
+  | { type: "user"; text: string }
   | { type: "text"; text: string }
   | {
       type: "tool";
       callId: string;
       name: string;
-      args: ToolValue;
-      result?: ToolValue;
+      args: ToolPayload;
+      result?: ToolPayload;
     };
 
-export type ChatThread = {
-  userText: string;
-  sections: AgentSection[];
+export type ChatThreadState = {
+  sections: ChatSection[];
 };

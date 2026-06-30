@@ -1,25 +1,32 @@
 import { create } from "zustand";
 
-import type { ChatThread, ToolValue } from "./chat-thread-types";
+import type { ChatThreadState, ToolPayload } from "./chat-thread-types";
 
 type ChatThreadStore = {
-  thread: ChatThread | null;
+  thread: ChatThreadState | null;
   startThread: (input: { userText: string }) => void;
   resetThread: () => void;
   appendAgentText: (input: { text: string }) => void;
   addToolCall: (input: {
     callId: string;
     name: string;
-    args: ToolValue;
+    args: ToolPayload;
   }) => void;
-  setToolResult: (input: { callId: string; result: ToolValue }) => void;
+  setToolResult: (input: { callId: string; result: ToolPayload }) => void;
 };
 
 export const useChatThreadStore = create<ChatThreadStore>()((set) => ({
   thread: null,
 
   startThread: ({ userText }) => {
-    set({ thread: { userText, sections: [] } });
+    set((state) => ({
+      thread: {
+        sections: [
+          ...(state.thread?.sections ?? []),
+          { type: "user", text: userText },
+        ],
+      },
+    }));
   },
 
   resetThread: () => {
