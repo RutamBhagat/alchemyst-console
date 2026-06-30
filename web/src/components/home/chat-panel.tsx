@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { useState, type SubmitEvent } from "react";
 import { SendIcon, SparklesIcon } from "lucide-react";
 
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -27,7 +27,7 @@ type ChatPanelProps = {
 };
 
 export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
-  const [draft, setDraft] = React.useState("");
+  const [draft, setDraft] = useState("");
   const thread = useChatThreadStore((state) => state.thread);
   const startThread = useChatThreadStore((state) => state.startThread);
   const resetThread = useChatThreadStore((state) => state.resetThread);
@@ -59,7 +59,7 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
     }
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
 
     const content = draft.trim();
