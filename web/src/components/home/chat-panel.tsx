@@ -28,6 +28,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { Textarea } from "@/components/ui/textarea";
+import { useAgentWorker } from "@/hooks/use-agent-worker";
 import { cn } from "@/lib/utils";
 
 const messages = [
@@ -60,6 +61,8 @@ type ChatPanelProps = {
 };
 
 export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
+  useAgentWorker();
+
   return (
     <main className="flex h-dvh flex-col">
       <div className="flex items-center justify-between border-b border-[#d7d3c7] bg-[#fffffb] px-4 py-3">
@@ -119,7 +122,9 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
                                 <FileTextIcon />
                               </AttachmentMedia>
                               <AttachmentContent>
-                                <AttachmentTitle>ui-test-plan.md</AttachmentTitle>
+                                <AttachmentTitle>
+                                  ui-test-plan.md
+                                </AttachmentTitle>
                                 <AttachmentDescription>
                                   Suggested checklist
                                 </AttachmentDescription>
