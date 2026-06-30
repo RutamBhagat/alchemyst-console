@@ -19,6 +19,22 @@ self.onmessage = (event: MessageEvent<unknown>) => {
 
   if (!message.success) {
     postWorkerError("Worker received an invalid message.");
+    return;
+  }
+
+  if (
+    message.data.type === "SERVER_MESSAGE" &&
+    message.data.message.type === "PING"
+  ) {
+    const payload: WorkerOutputMessage = {
+      type: "CLIENT_MESSAGE",
+      message: {
+        type: "PONG",
+        echo: message.data.message.challenge,
+      },
+    };
+
+    self.postMessage(payload);
   }
 };
 
