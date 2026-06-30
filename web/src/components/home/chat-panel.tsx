@@ -1,18 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { FileTextIcon, SendIcon, SparklesIcon } from "lucide-react";
+import { SendIcon, SparklesIcon } from "lucide-react";
 
-import {
-  Attachment,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentGroup,
-  AttachmentMedia,
-  AttachmentTitle,
-} from "@/components/ui/attachment";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import { ToolCallCard } from "@/components/home/tool-call-card";
 import { Message, MessageContent } from "@/components/ui/message";
 import {
   MessageScroller,
@@ -24,35 +17,9 @@ import {
 } from "@/components/ui/message-scroller";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgentWorker } from "@/hooks/use-agent-worker";
-import type { ClientMessage, ServerMessage } from "@/lib/protocol";
-import { cn } from "@/lib/utils";
-
-type UserChatMessage = Extract<ClientMessage, { type: "USER_MESSAGE" }> & {
-  id: string;
-};
-type TokenChatMessage = Extract<ServerMessage, { type: "TOKEN" }>;
-type ChatMessage = UserChatMessage | TokenChatMessage;
-
-const initialMessages: ChatMessage[] = [
-  {
-    type: "TOKEN",
-    seq: 1,
-    stream_id: "initial-welcome",
-    text: "Ready when you are. Send a question, paste logs, or attach a brief and I will keep the answer focused.",
-  },
-  {
-    id: "user-brief",
-    type: "USER_MESSAGE",
-    content:
-      "Draft a concise plan for testing the streaming agent UI before we wire it to the backend.",
-  },
-  {
-    type: "TOKEN",
-    seq: 2,
-    stream_id: "initial-plan",
-    text: "Start with scroll anchoring, loading markers, attachment states, and keyboard send behavior. Then verify the same path on a narrow viewport.",
-  },
-];
+import type { ServerMessage } from "@/lib/protocol";
+import { useChatThreadStore } from "@/store/chat-thread-store";
+import type { AgentSection } from "@/store/chat-thread-types";
 
 type ChatPanelProps = {
   sidebarsOpen: boolean;
@@ -60,41 +27,36 @@ type ChatPanelProps = {
 };
 
 export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
-  const [messages, setMessages] = React.useState(initialMessages);
   const [draft, setDraft] = React.useState("");
+  const thread = useChatThreadStore((state) => state.thread);
+  const startThread = useChatThreadStore((state) => state.startThread);
+  const resetThread = useChatThreadStore((state) => state.resetThread);
+  const appendAgentText = useChatThreadStore((state) => state.appendAgentText);
+  const addToolCall = useChatThreadStore((state) => state.addToolCall);
+  const setToolResult = useChatThreadStore((state) => state.setToolResult);
   const { sendMessage } = useAgentWorker({
     onServerMessage: handleServerMessage,
   });
 
   function handleServerMessage(message: ServerMessage) {
-    if (message.type !== "TOKEN") {
-      return;
+    if (message.type === "TOKEN") {
+      appendAgentText({ text: message.text });
     }
 
-    setMessages((currentMessages) => {
-      const lastMessage = currentMessages.at(-1);
+    if (message.type === "TOOL_CALL") {
+      addToolCall({
+        callId: message.call_id,
+        name: message.tool_name,
+        args: message.args,
+      });
+    }
 
-      if (
-        lastMessage?.type === "TOKEN" &&
-        lastMessage.stream_id === message.stream_id
-      ) {
-        return currentMessages.map((currentMessage) => {
-          if (
-            currentMessage.type !== "TOKEN" ||
-            currentMessage.stream_id !== lastMessage.stream_id
-          ) {
-            return currentMessage;
-          }
-
-          return {
-            ...currentMessage,
-            text: `${currentMessage.text}${message.text}`,
-          };
-        });
-      }
-
-      return [...currentMessages, message];
-    });
+    if (message.type === "TOOL_RESULT") {
+      setToolResult({
+        callId: message.call_id,
+        result: message.result,
+      });
+    }
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -106,19 +68,46 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
       return;
     }
 
-    setMessages((currentMessages) => [
-      ...currentMessages,
-      {
-        id: `user-${Date.now()}`,
-        type: "USER_MESSAGE",
-        content,
-      },
-    ]);
+    startThread({ userText: content });
     setDraft("");
     sendMessage({
       type: "USER_MESSAGE",
       content,
     });
+  }
+
+  function handleDraftKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter" || event.shiftKey) {
+      return;
+    }
+
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
+  }
+
+  function renderThreadSection(input: {
+    section: AgentSection;
+    index: number;
+  }) {
+    const { section, index } = input;
+
+    return (
+      <MessageScrollerItem key={`${section.type}-${index}`}>
+        <Message align="start">
+          <MessageContent>
+            {section.type === "text" ? (
+              <Bubble align="start" variant="outline" className="max-w-3xl">
+                <BubbleContent className="bg-white">
+                  {section.text}
+                </BubbleContent>
+              </Bubble>
+            ) : (
+              <ToolCallCard section={section} />
+            )}
+          </MessageContent>
+        </Message>
+      </MessageScrollerItem>
+    );
   }
 
   return (
@@ -137,11 +126,11 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">Alchemyst Agent</p>
             <p className="truncate text-xs text-[#777a73]">
-              Messages, bubbles, attachments, markers
+              Thread store, tools, streamed output
             </p>
           </div>
         </div>
-        <Button variant="outline" size="sm">
+        <Button variant="outline" size="sm" onClick={resetThread}>
           New chat
         </Button>
       </div>
@@ -150,50 +139,28 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
         <MessageScroller className="flex-1 bg-[#fffffb]">
           <MessageScrollerViewport>
             <MessageScrollerContent className="mx-auto w-full max-w-5xl gap-8 px-4 py-5 sm:px-6">
-              {messages.map((message) => {
-                const isUser = message.type === "USER_MESSAGE";
-                const messageKey = isUser ? message.id : message.stream_id;
-                const text = isUser ? message.content : message.text;
-
-                return (
-                  <MessageScrollerItem key={messageKey}>
-                    <Message align={isUser ? "end" : "start"}>
+              {thread ? (
+                <>
+                  <MessageScrollerItem>
+                    <Message align="end">
                       <MessageContent>
                         <Bubble
-                          align={isUser ? "end" : "start"}
-                          variant={isUser ? "default" : "outline"}
-                          className={cn(isUser ? "max-w-2xl" : "max-w-3xl")}
+                          align="end"
+                          variant="default"
+                          className="max-w-2xl"
                         >
-                          <BubbleContent
-                            className={cn(
-                              isUser ? "bg-[#252525] text-white" : "bg-white",
-                            )}
-                          >
-                            {text}
+                          <BubbleContent className="bg-[#252525] text-white">
+                            {thread.userText}
                           </BubbleContent>
                         </Bubble>
-                        {!isUser ? (
-                          <AttachmentGroup className="max-w-3xl">
-                            <Attachment size="sm">
-                              <AttachmentMedia>
-                                <FileTextIcon />
-                              </AttachmentMedia>
-                              <AttachmentContent>
-                                <AttachmentTitle>
-                                  ui-test-plan.md
-                                </AttachmentTitle>
-                                <AttachmentDescription>
-                                  Suggested checklist
-                                </AttachmentDescription>
-                              </AttachmentContent>
-                            </Attachment>
-                          </AttachmentGroup>
-                        ) : null}
                       </MessageContent>
                     </Message>
                   </MessageScrollerItem>
-                );
-              })}
+                  {thread.sections.map((section, index) =>
+                    renderThreadSection({ section, index }),
+                  )}
+                </>
+              ) : null}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton />
@@ -210,6 +177,7 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
             placeholder="Message the agent..."
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={handleDraftKeyDown}
             className="max-h-40 min-h-11 resize-none border-0 px-2 py-2.5 shadow-none focus-visible:ring-0"
           />
           <Button
