@@ -71,13 +71,3 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
 ]);
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
-
-export function parseServerMessage(rawMessage: string): ServerMessage {
-  const parsedMessage: unknown = JSON.parse(rawMessage);
-
-  return serverMessageSchema.parse(parsedMessage);
-}
-
-export function serializeClientMessage(message: ClientMessage): string {
-  return JSON.stringify(clientMessageSchema.parse(message));
-}
