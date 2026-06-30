@@ -33,6 +33,7 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 
 const messages = [
   {
@@ -110,21 +111,21 @@ export default function HomePage() {
                         <Message align={isUser ? "end" : "start"}>
                           <MessageContent>
                             <MessageHeader
-                              className={isUser ? "justify-end" : undefined}
+                              className={cn(isUser && "justify-end")}
                             >
                               {message.name}
                             </MessageHeader>
                             <Bubble
                               align={isUser ? "end" : "start"}
                               variant={isUser ? "default" : "outline"}
-                              className={isUser ? "max-w-[42rem]" : "max-w-3xl"}
+                              className={cn(isUser ? "max-w-2xl" : "max-w-3xl")}
                             >
                               <BubbleContent
-                                className={
+                                className={cn(
                                   isUser
                                     ? "bg-[#252525] text-white"
-                                    : "bg-white"
-                                }
+                                    : "bg-white",
+                                )}
                               >
                                 {message.text}
                               </BubbleContent>
