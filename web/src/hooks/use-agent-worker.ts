@@ -3,9 +3,17 @@
 import { useEffect, useRef } from "react";
 
 import { workerOutputMessageSchema } from "@/workers/protocol";
+import type { ClientMessage, ServerMessage } from "@/lib/protocol";
 
-export function useAgentWorker() {
+type UseAgentWorkerInput = {
+  onServerMessage?: (message: ServerMessage) => void;
+};
+
+export function useAgentWorker({ onServerMessage }: UseAgentWorkerInput = {}) {
   const workerRef = useRef<Worker | null>(null);
+  const onServerMessageRef = useRef(onServerMessage);
+
+  onServerMessageRef.current = onServerMessage;
 
   useEffect(() => {
     const worker = new Worker(
@@ -25,6 +33,11 @@ export function useAgentWorker() {
 
       if (message.data.type === "WORKER_ERROR") {
         console.error(message.data.message);
+        return;
+      }
+
+      if (message.data.type === "SERVER_MESSAGE") {
+        onServerMessageRef.current?.(message.data.message);
       }
     };
 
@@ -38,5 +51,12 @@ export function useAgentWorker() {
     };
   }, []);
 
-  return workerRef;
+  function sendMessage(message: ClientMessage) {
+    workerRef.current?.postMessage({
+      type: "CLIENT_MESSAGE",
+      message,
+    });
+  }
+
+  return { sendMessage };
 }

@@ -13,12 +13,7 @@ import {
 } from "@/components/ui/attachment";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
-import {
-  Message,
-  MessageContent,
-  MessageFooter,
-  MessageHeader,
-} from "@/components/ui/message";
+import { Message, MessageContent } from "@/components/ui/message";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -29,28 +24,32 @@ import {
 } from "@/components/ui/message-scroller";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgentWorker } from "@/hooks/use-agent-worker";
+import type { ClientMessage, ServerMessage } from "@/lib/protocol";
 import { cn } from "@/lib/utils";
 
-const messages = [
+type UserChatMessage = Extract<ClientMessage, { type: "USER_MESSAGE" }> & {
+  id: string;
+};
+type TokenChatMessage = Extract<ServerMessage, { type: "TOKEN" }>;
+type ChatMessage = UserChatMessage | TokenChatMessage;
+
+const initialMessages: ChatMessage[] = [
   {
-    id: "agent-welcome",
-    role: "agent",
-    name: "Alchemyst Agent",
-    time: "09:40",
+    type: "TOKEN",
+    seq: 1,
+    stream_id: "initial-welcome",
     text: "Ready when you are. Send a question, paste logs, or attach a brief and I will keep the answer focused.",
   },
   {
     id: "user-brief",
-    role: "user",
-    name: "You",
-    time: "09:41",
-    text: "Draft a concise plan for testing the streaming agent UI before we wire it to the backend.",
+    type: "USER_MESSAGE",
+    content:
+      "Draft a concise plan for testing the streaming agent UI before we wire it to the backend.",
   },
   {
-    id: "agent-plan",
-    role: "agent",
-    name: "Alchemyst Agent",
-    time: "09:41",
+    type: "TOKEN",
+    seq: 2,
+    stream_id: "initial-plan",
     text: "Start with scroll anchoring, loading markers, attachment states, and keyboard send behavior. Then verify the same path on a narrow viewport.",
   },
 ];
@@ -61,7 +60,66 @@ type ChatPanelProps = {
 };
 
 export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
-  useAgentWorker();
+  const [messages, setMessages] = React.useState(initialMessages);
+  const [draft, setDraft] = React.useState("");
+  const { sendMessage } = useAgentWorker({
+    onServerMessage: handleServerMessage,
+  });
+
+  function handleServerMessage(message: ServerMessage) {
+    if (message.type !== "TOKEN") {
+      return;
+    }
+
+    setMessages((currentMessages) => {
+      const lastMessage = currentMessages.at(-1);
+
+      if (
+        lastMessage?.type === "TOKEN" &&
+        lastMessage.stream_id === message.stream_id
+      ) {
+        return currentMessages.map((currentMessage) => {
+          if (
+            currentMessage.type !== "TOKEN" ||
+            currentMessage.stream_id !== lastMessage.stream_id
+          ) {
+            return currentMessage;
+          }
+
+          return {
+            ...currentMessage,
+            text: `${currentMessage.text}${message.text}`,
+          };
+        });
+      }
+
+      return [...currentMessages, message];
+    });
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const content = draft.trim();
+
+    if (!content) {
+      return;
+    }
+
+    setMessages((currentMessages) => [
+      ...currentMessages,
+      {
+        id: `user-${Date.now()}`,
+        type: "USER_MESSAGE",
+        content,
+      },
+    ]);
+    setDraft("");
+    sendMessage({
+      type: "USER_MESSAGE",
+      content,
+    });
+  }
 
   return (
     <main className="flex h-dvh flex-col">
@@ -93,15 +151,14 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
           <MessageScrollerViewport>
             <MessageScrollerContent className="mx-auto w-full max-w-5xl gap-8 px-4 py-5 sm:px-6">
               {messages.map((message) => {
-                const isUser = message.role === "user";
+                const isUser = message.type === "USER_MESSAGE";
+                const messageKey = isUser ? message.id : message.stream_id;
+                const text = isUser ? message.content : message.text;
 
                 return (
-                  <MessageScrollerItem key={message.id}>
+                  <MessageScrollerItem key={messageKey}>
                     <Message align={isUser ? "end" : "start"}>
                       <MessageContent>
-                        <MessageHeader className={cn(isUser && "justify-end")}>
-                          {message.name}
-                        </MessageHeader>
                         <Bubble
                           align={isUser ? "end" : "start"}
                           variant={isUser ? "default" : "outline"}
@@ -112,7 +169,7 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
                               isUser ? "bg-[#252525] text-white" : "bg-white",
                             )}
                           >
-                            {message.text}
+                            {text}
                           </BubbleContent>
                         </Bubble>
                         {!isUser ? (
@@ -132,7 +189,6 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
                             </Attachment>
                           </AttachmentGroup>
                         ) : null}
-                        <MessageFooter>{message.time}</MessageFooter>
                       </MessageContent>
                     </Message>
                   </MessageScrollerItem>
@@ -144,11 +200,16 @@ export function ChatPanel({ sidebarsOpen, onToggleSidebars }: ChatPanelProps) {
         </MessageScroller>
       </MessageScrollerProvider>
 
-      <form className="border-t border-[#d7d3c7] bg-[#f7f7f4] p-3">
+      <form
+        className="border-t border-[#d7d3c7] bg-[#f7f7f4] p-3"
+        onSubmit={handleSubmit}
+      >
         <div className="mx-auto flex w-full max-w-5xl items-end gap-2 bg-white p-2 ring-1 ring-[#d7d3c7] focus-within:ring-[#d18b16]">
           <Textarea
             aria-label="Message"
             placeholder="Message the agent..."
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
             className="max-h-40 min-h-11 resize-none border-0 px-2 py-2.5 shadow-none focus-visible:ring-0"
           />
           <Button

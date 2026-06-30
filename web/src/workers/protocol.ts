@@ -21,6 +21,10 @@ export const workerOutputMessageSchema = z.discriminatedUnion("type", [
     message: clientMessageSchema,
   }),
   z.object({
+    type: z.literal("SERVER_MESSAGE"),
+    message: serverMessageSchema,
+  }),
+  z.object({
     type: z.literal("WORKER_ERROR"),
     message: z.string(),
   }),
